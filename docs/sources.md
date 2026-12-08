@@ -3,10 +3,10 @@
 [English below / 英文见下半部分](#english)
 
 > 本文件单文件双语对照，不设独立英文版。其他文档的中英对应见
-> [文档索引](README.md)。
+> [文档索引](README.cn.md)。
 > This file is bilingual in one document and has no separate English version.
 > For the Chinese/English pairing of other documents see the
-> [documentation index](README.en.md).
+> [documentation index](README.md).
 
 本文件是博客与代码注释中所有论文引用的唯一来源。英文部分是原文逐字摘录，中文
 部分是同一段的译文。引用时只引用这里的文本，不凭记忆转述。

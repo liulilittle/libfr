@@ -1,27 +1,28 @@
-# libfr API 参考
+# libfr API reference
 
-English version: [api.en.md](api.en.md)
+Chinese version: [api.cn.md](api.cn.md)
 
-- 文档索引：[README.md](README.md) · [README.en.md](README.en.md)
-- 验收报告：[acceptance.md](acceptance.md) · [acceptance.en.md](acceptance.en.md)
+- Documentation index: [README.md](README.md) · [README.cn.md](README.cn.md)
+- Acceptance report: [acceptance.md](acceptance.md) · [acceptance.cn.md](acceptance.cn.md)
 
-接口契约以 `include/fr.h` 为准。本文件逐组说明调用顺序、失败返回值与并发约束。
+`include/fr.h` is the contract. This file walks through the call order, failure
+returns and concurrency rules group by group.
 
 ---
 
-## 0. 状态码
+## 0. Status codes
 
-| 名称 | 值 | 含义 |
+| Name | Value | Meaning |
 |---|---|---|
-| `FR_OK` | 0 | 成功 |
-| `FR_ENOPATH` | 1 | 起点或终点被堵，或两者之间不连通 |
-| `FR_ESTALE` | 2 | 搜索期间网格版本变化，结果作废 |
-| `FR_EINVAL` | -1 | 参数非法：空指针、越界坐标、尺寸超限 |
-| `FR_ENOMEM` | -2 | 分配失败 |
+| `FR_OK` | 0 | Success |
+| `FR_ENOPATH` | 1 | Start or goal blocked, or no path between them |
+| `FR_ESTALE` | 2 | Grid version changed during the search; result discarded |
+| `FR_EINVAL` | -1 | Bad argument: null pointer, out-of-range coordinate, oversized grid |
+| `FR_ENOMEM` | -2 | Allocation failed |
 
-`fr_status_text(int)` 返回每个状态码的英文描述。
+`fr_status_text(int)` returns an English description for each code.
 
-## 1. 网格
+## 1. Grid
 
 ```c
 fr_grid *fr_grid_create(int32_t width, int32_t height);
@@ -37,33 +38,39 @@ int      fr_grid_set_blocked_many(fr_grid *grid, const int32_t *xy, size_t count
 int      fr_grid_clear(fr_grid *grid, bool blocked);
 ```
 
-**创建与销毁**
+**Create and destroy**
 
-- `fr_grid_create` 返回的网格全部可通行。宽或高非正、格数超过 `INT32_MAX`、
-  或位图乘法溢出时返回 `NULL`。
-- `fr_grid_destroy(NULL)` 是空操作。
+- `fr_grid_create` returns a grid with every cell free. It returns `NULL` when a
+  dimension is non-positive, when the cell count exceeds `INT32_MAX`, or when the
+  bitmap size multiplication overflows.
+- `fr_grid_destroy(NULL)` is a no-op.
 
-**版本号**
+**Version counter**
 
-- 每次有效阻挡写入后 `fr_grid_version` 加一。搜索开始前取一个版本号，扩张过程
-  中定期比较；不一致就返回 `FR_ESTALE`。
-- `fr_grid_clear` 会把版本号加一，并在变更日志里写一个哨兵，让增量算法整图重建。
+- `fr_grid_version` increments after every effective blocked-cell write. A search
+  samples it at entry and re-checks it during expansion; a mismatch returns
+  `FR_ESTALE`.
+- `fr_grid_clear` increments the version and writes a sentinel into the change log
+  so incremental algorithms rebuild from scratch.
 
-**逐格写入**
+**Per-cell writes**
 
-- 写入会先取内部锁，再改位图，再推进版本号，最后追加日志。顺序保证读者看到
-  新版本号时也看得到新位图。
-- `fr_grid_set_blocked` 写入一个格子的状态；把已经处于目标状态的格子再写一次也
-  会推进版本号，调用方不要用它做去重判断。
-- `fr_grid_set_blocked_many` 先校验全部坐标，全部合法才一次写入；任一坐标越界
-  返回 `FR_EINVAL` 且不改动任何格子。`xy` 是 `x0,y0,x1,y1,...` 平铺数组。
+- A write takes the internal lock, updates the bitmap, advances the version and
+  appends to the log. That order guarantees a reader that observes the new
+  version also observes the new bitmap.
+- `fr_grid_set_blocked` writes one cell. Writing the state a cell already has still
+  advances the version; do not use it as a change detector.
+- `fr_grid_set_blocked_many` validates every coordinate first and applies all
+  writes only if all are valid. An out-of-range coordinate returns `FR_EINVAL` and
+  changes nothing. `xy` is a flat `x0,y0,x1,y1,...` array.
 
-**读取**
+**Reads**
 
-- `fr_grid_blocked` 返回 1 表示被堵、0 表示可通行；越界返回 `FR_EINVAL`。
-- 读取不加锁，值来自原子加载，因此多线程读是安全的。
+- `fr_grid_blocked` returns 1 for blocked, 0 for free, and `FR_EINVAL` when out of
+  bounds.
+- Reads take no lock; they load atomically, so concurrent reads are safe.
 
-## 2. 求解器
+## 2. Solver
 
 ```c
 fr_solver *fr_solver_create(fr_algo algo);
@@ -75,26 +82,29 @@ void       fr_solver_set_max_retries(fr_solver *solver, unsigned retries);
 void       fr_solver_set_turn_cost(fr_solver *solver, double turn_cost);
 ```
 
-**生命期**
+**Lifetime**
 
-- 一个 solver 持有工作区（g 值、父指针、标记、堆、D* 的 rhs 与队列）。前几次
-  查询会按网格大小扩容，之后同一尺寸不再分配。
-- solver 不是线程安全的。两个线程共用一个 solver 会互相覆盖父指针与标记。
-- `fr_solver_destroy(NULL)` 是空操作。
+- A solver owns its work space: g-values, parents, marks, the heap, and D* Lite's
+  rhs array and queue. The first queries grow it to the grid size; later queries on
+  the same size allocate nothing.
+- A solver is not thread-safe. Two threads sharing one solver overwrite each
+  other's parent pointers and marks.
+- `fr_solver_destroy(NULL)` is a no-op.
 
-**切换算法**
+**Switching algorithms**
 
-- `fr_solver_set_algo` 会丢弃 D* Lite 的跨查询状态，因为那个状态只对同一个目标
-  与同一套移动规则有效。切换后下一次查询从头开始。
-- 传入未知枚举返回 `FR_EINVAL`，算法保持不变。
+- `fr_solver_set_algo` drops D* Lite's cross-query state, because that state is
+  only valid for one goal and one movement rule. The next query starts fresh.
+- An unknown enum returns `FR_EINVAL` and leaves the algorithm unchanged.
 
-**调参**
+**Tuning**
 
-- `fr_solver_set_max_retries` 控制 `FR_ESTALE` 的内部重试次数，默认 3。
-- `fr_solver_set_turn_cost` 只影响 `FR_CSTAR`，默认 0.5。它按“方向改变”计费，
-  从 8 个方向中判断，第一次移动不收费。
+- `fr_solver_set_max_retries` sets the internal retry count for `FR_ESTALE`,
+  default 3.
+- `fr_solver_set_turn_cost` affects `FR_CSTAR` only, default 0.5. It charges per
+  direction change over the eight directions; the first move is free.
 
-**统计**
+**Statistics**
 
 ```c
 typedef struct fr_stats {
@@ -107,10 +117,11 @@ typedef struct fr_stats {
 } fr_stats;
 ```
 
-`expanded` 是最近一次查询中真正从堆里取出并处理的节点数，`generated` 是第一次
-访问的节点数。基准程序用 `expanded` 比较不同算法的搜索量。
+`expanded` counts nodes actually popped and processed in the most recent query;
+`generated` counts nodes visited for the first time. The benchmark compares search
+effort across algorithms with `expanded`.
 
-## 3. 查询
+## 3. Queries
 
 ```c
 int fr_find(fr_solver *solver, const fr_grid *grid,
@@ -128,31 +139,38 @@ int fr_find_batch(const fr_grid *grid, fr_algo algo,
 
 **`fr_find`**
 
-- 调用前 `path` 必须已用 `fr_path_init` 初始化。函数会覆盖其内容，但保留已分配
-  的缓冲区。
-- 起点或终点越界返回 `FR_EINVAL`；起点或终点被堵返回 `FR_ENOPATH`。
-- 起点等于终点时返回只有一格、代价 0 的路径。
-- 返回 `FR_OK` 时 `path->count >= 1`，`path->pts` 是连续坐标，相邻两点满足移动
-  规则，`path->cost` 是所有步代价之和。
-- 内部重试逻辑：取版本号 → 搜索 → 搜索中发现版本变化返回 `FR_ESTALE` → 重新取
-  版本号再搜，最多 `max_retries` 次。超过后原样返回 `FR_ESTALE`。
+- `path` must be initialised with `fr_path_init` first. The call overwrites its
+  contents but keeps the allocated buffer.
+- An out-of-range start or goal returns `FR_EINVAL`; a blocked start or goal
+  returns `FR_ENOPATH`.
+- Start equal to goal returns a one-cell path of cost 0.
+- On `FR_OK`, `path->count >= 1`, `path->pts` holds contiguous coordinates, every
+  consecutive pair satisfies the movement rule, and `path->cost` is the sum of the
+  step costs.
+- Internal retry: sample version, search, and if the version changed mid-search
+  return `FR_ESTALE`, then sample again and repeat, up to `max_retries`. Past that
+  the error is returned to the caller.
 
 **`fr_find_multi`**
 
-- 对每个目标各跑一次 `fr_find`，保留代价最小的成功结果，`goal_index` 回填该目标
-  在 `gxy` 中的下标。
-- `goal_count == 0` 或 `gxy == NULL` 返回 `FR_EINVAL`。
-- 某个目标不可达不会中断其余目标；全部不可达才返回 `FR_ENOPATH`。
+- Runs one `fr_find` per goal, keeps the cheapest success, and writes that goal's
+  index in `gxy` into `goal_index`.
+- `goal_count == 0` or `gxy == NULL` returns `FR_EINVAL`.
+- An unreachable goal does not stop the rest; `FR_ENOPATH` is returned only when
+  every goal fails.
 
 **`fr_find_batch`**
 
-- `threads == 0` 用满硬件线程数；大于查询数时收缩到查询数。
-- `status[i]` 接收第 i 个查询的返回值，`paths[i]` 接收结果。调用方负责在结束后
-  逐个 `fr_path_release`。
-- 每个工作线程创建并销毁自己的 solver，因此网格只需只读。
-- 所有线程通过一个原子计数器领取查询，耗时长的查询不会让其他线程空转。
+- `threads == 0` uses every hardware thread; a value above the query count is
+  clamped to the query count.
+- `status[i]` receives the return code of query i, `paths[i]` its result. The
+  caller must `fr_path_release` each path afterwards.
+- Each worker creates and destroys its own solver, so the grid only needs to be
+  readable.
+- Workers claim queries through one atomic counter, so a slow query does not idle
+  the others.
 
-## 4. 路径
+## 4. Paths
 
 ```c
 void fr_path_init(fr_path *path);
@@ -169,13 +187,16 @@ typedef struct fr_path {
 } fr_path;
 ```
 
-- `fr_path_init` 必须在使用前调用，否则内部指针是随机的。
-- `fr_path_release` 释放缓冲区并把结构体清零；对已释放的 path 再调用是空操作。
-- `fr_path_valid` 逐段核对：每段在界内、目标格可通行、方向属于该算法的移动集合、
-  对角段两个相邻正交格可通行、骑士段中间格可通行。`FR_THETA` 的跨格段按视线
-  检查。返回 `false` 表示路径不合法。
+- `fr_path_init` must be called before use; otherwise the internal pointer is
+  indeterminate.
+- `fr_path_release` frees the buffer and zeroes the struct. Calling it twice is a
+  no-op.
+- `fr_path_valid` checks every segment: in bounds, target free, direction in the
+  algorithm's move set, both orthogonal cells free for a diagonal, the passed-over
+  cell free for a knight move. `FR_THETA` segments that span several cells are
+  checked by line of sight. `false` means the path is not legal.
 
-## 5. 辅助
+## 5. Helpers
 
 ```c
 double      fr_now_ms(void);
@@ -185,50 +206,61 @@ const char *fr_status_text(int status);
 const char *fr_version(void);
 ```
 
-- `fr_now_ms` 是单调时钟，不会因为系统时间调整而倒退，用于测耗时。
-- `fr_cpu_count` 至少返回 1。
-- `fr_algo_name` 返回稳定的短名，基准与日志用它；未知枚举返回 `"unknown"`。
+- `fr_now_ms` is a monotonic clock; it never goes backwards when system time
+  changes, so it is safe for timing.
+- `fr_cpu_count` returns at least 1.
+- `fr_algo_name` returns a stable short name used by benchmarks and logs;
+  `"unknown"` for an unknown enum.
 
-## 6. 并发约定
+## 6. Concurrency contract
 
-| 对象 | 多线程读 | 多线程写 | 读写并发 |
+| Object | Concurrent reads | Concurrent writes | Read plus write |
 |---|---|---|---|
-| `fr_grid` | 安全 | 内部串行 | 安全，读到写前或写后 |
-| `fr_solver` | 不安全 | 不安全 | 不安全 |
-| `fr_path` | 只读安全 | 不安全 | 不安全 |
+| `fr_grid` | safe | serialised internally | safe; a read sees before or after |
+| `fr_solver` | unsafe | unsafe | unsafe |
+| `fr_path` | read-only safe | unsafe | unsafe |
 
-`fr_find_batch` 是唯一在库内创建线程的入口。除此以外调用方自己安排线程时，每个
+`fr_find_batch` is the only entry point that creates threads inside the library.
 
-**位图与 seqlock**
+**Bitmap and seqlock**
 
-网格的位图用一把 seqlock 保护写入与快照之间的一致性：
+The grid bitmap is protected by a seqlock so that a reader's snapshot and a
+writer's update cannot interleave:
 
-- 写者在持锁进入临界区时把序号加一（变奇数），写完再加一（变偶数）。
-- 读者取快照前读一次序号，若为奇数说明有写入正在进行，重试；复制位图后再读一次，
-  两次不同或第二次为奇数说明复制期间有写入完成，丢弃并重试。
-- 位图本身是原子数组，复制用逐字原子加载；seqlock 保证这些加载属于同一个状态。
+- A writer increments the sequence on entering the critical section (odd) and
+  increments it again on leaving (even).
+- A reader loads the sequence before copying. An odd value means a write is in
+  progress, so the reader retries. After the copy the reader loads it again; a
+  changed value, or an odd one, means a write completed during the copy, so the
+  copy is discarded and retried.
+- The bitmap words are loaded atomically; the sequence is what proves those loads
+  all belong to one state.
 
-版本号 `fr_grid_version` 是另一套单调计数，只用于搜索的重试判定，与 seqlock 无关。
-线程必须持有自己的 solver 与 path。
+The version counter `fr_grid_version` is a separate monotonic change counter used
+only for search retries; it is not part of the seqlock.
+Otherwise, when the caller arranges its own threads, each thread must own its
+solver and path.
 
-## 7. 使用模式
+## 7. Usage patterns
 
-**动态阻挡**
+**Dynamic blocking**
 
 ```c
 fr_grid_set_blocked(grid, x, y, true);
 int rc = fr_find(solver, grid, sx, sy, gx, gy, &path);
 ```
 
-`FR_DSTAR` 会复用上一轮的 g/rhs，只修复受影响的部分；其余算法每次都从头搜索。
+`FR_DSTAR` reuses the previous g/rhs and repairs only the affected region; every
+other algorithm searches from scratch.
 
-**每帧查询移动目标**
+**Querying a moving target every frame**
 
-复用同一个 solver 与 path，每帧调用 `fr_find`，不要每帧创建销毁。`fr_path`
-的缓冲区由库在内部扩容并保留。
+Reuse one solver and one path and call `fr_find` per frame. Do not create and
+destroy them per frame; the path buffer grows once and is reused.
 
-**失败处理**
+**Failure handling**
 
-- `FR_ENOPATH`：目标不可达，不要重试，换目标或先改网格。
-- `FR_ESTALE`：网格在搜索期间被改，可以立即重试，或降低写频率。
-- `FR_EINVAL`：参数问题，重试无用。
+- `FR_ENOPATH`: the goal is unreachable. Do not retry; change the goal or the grid.
+- `FR_ESTALE`: the grid changed during the search. Retry immediately or lower the
+  write rate.
+- `FR_EINVAL`: argument problem; retrying will not help.

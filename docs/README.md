@@ -1,34 +1,41 @@
-# libfr 文档索引
+# libfr documentation index
 
-[English](README.en.md)
+[中文](README.cn.md)
 
-所有文档都有中英两版，顶部互相链接。代码注释只有英文。
+Every document has a Chinese and an English version, cross-linked at the top.
+Code comments are English only.
 
-## 入口
+## Entry points
 
-| 文档 | 中文 | 英文 | 内容 |
+| Document | English | Chinese | Contents |
 |---|---|---|---|
-| 项目说明 | [README.md](../README.md) | [README.en.md](../README.en.md) | 算法表、构建、并发约定、性能摘要、限制 |
-| API 参考 | [api.md](api.md) | [api.en.md](api.en.md) | 状态码、网格、求解器、查询、路径、并发 |
-| 验收报告 | [acceptance.md](acceptance.md) | [acceptance.en.md](acceptance.en.md) | 逐条需求与证据 |
+| Project overview | [README.md](../README.md) | [README.cn.md](../README.cn.md) | Algorithm table, build, concurrency contract, performance summary, limits |
+| API reference | [api.md](api.md) | [api.cn.md](api.cn.md) | Status codes, grid, solver, queries, paths, concurrency |
+| Acceptance report | [acceptance.md](acceptance.md) | [acceptance.cn.md](acceptance.cn.md) | Per-requirement checklist with evidence |
 
-## 数据与出处
+## Data and sources
 
-| 文件 | 内容 |
+| File | Contents |
 |---|---|
-| [../bench_out.md](../bench_out.md) | 基准原始输出，所有性能数字的出处 |
-| [sources.md](sources.md) | 论文原文摘录与中文对照 |
+| [../bench_out.md](../bench_out.md) | Raw benchmark output; every performance number comes from here |
+| [sources.md](sources.md) | Paper excerpts with Chinese translations |
 
-## 阅读顺序
+## Reading order
 
-想理解实现：README 的算法表给出每个算法的定位，API 参考给出调用顺序与并发
-约束；每个结论的证据在验收报告里。
+Just using it: the build section and the minimal example in the README, then the
+API reference.
 
-想复核结论：验收报告列出每条需求的证据，`bench_out.md` 是可复现的原始输出。
+Understanding it: the algorithm table in the README gives the role of each
+algorithm, and the API reference gives the call order and the concurrency
+contract. The acceptance report carries the evidence for each claim.
 
-## 约定
+Checking it: the acceptance report lists the evidence for each requirement, and
+`bench_out.md` is the reproducible raw output.
 
-- 代码注释、标识符、提交信息用英文。
-- 面向人的说明文档用中文，配同结构英文版。
-- 性能数字只来自 `bench_out.md`，不手写。
-- 论文引用只来自 `sources.md` 的原文摘录。
+## Conventions
+
+- Code comments, identifiers and commit messages are English.
+- Human-facing prose is Chinese with a structurally matching English version.
+- Performance numbers come only from `bench_out.md`, never typed by hand.
+- Paper quotations come only from the excerpts in `sources.md`.
+
