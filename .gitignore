@@ -1,0 +1,17 @@
+# Internal workspace files, never published
+.opencode/
+docs/blog/
+
+# Build artifacts
+build/
+
+# CMake
+cmake-build-*/
+CMakeCache.txt
+CMakeFiles/
+
+# Editor / OS
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
